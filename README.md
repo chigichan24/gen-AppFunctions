@@ -63,9 +63,11 @@ ci.android.com, unpacked) into what gen's hypervisor boots:
 (cd guest/android/bridge && cargo build --release)   # needs gcc-aarch64-linux-gnu
 guest/android/cf_bundle.py IMG_DIR cf.bundle   # kernel, ramdisks, bootconfig
 guest/android/cf_disk.py IMG_DIR cf.disk \
-    --bridge guest/android/bridge/target/aarch64-unknown-linux-gnu/release/gen-android-bridge
-# in gen
-tools/qemu.py --guest cf.bundle --guest-gib 2 --guest-disk cf.disk --gic 3 --seconds 3600
+    --bridge guest/android/bridge/target/aarch64-unknown-linux-gnu/release/gen-android-bridge \
+    [--apk sample/notes/app/build/outputs/apk/debug/app-debug.apk]
+# in gen (release build: Android takes about 35 minutes to boot on QEMU)
+tools/qemu.py --kernel kernel/target/aarch64-unknown-none/release/gen-kernel \
+    --guest cf.bundle --guest-gib 2 --guest-disk cf.disk --gic 3 --seconds 3000
 ```
 
 The bundle does what Cuttlefish's bootloader does; the bootconfig points
@@ -74,8 +76,11 @@ Cuttlefish host services, and sets up graphics as Cuttlefish's
 `guest_swiftshader` mode does (gen gives the guest a 2D virtio GPU).
 `--bridge` puts the bridge on the disk (a `gen` partition, and an init
 script in a rebuilt `odm`; dm-verity is switched off, needs erofs-utils);
-Android's init starts it once the system has booted. See gen's
-docs/hypervisor.md (M4) for where it stands.
+Android's init starts it once the system has booted, after installing
+the apps given with `--apk`. Android boots to completion and gen attaches
+to the bridge; the AOSP image ships no app with AppFunctions metadata, so
+calls need one installed with `--apk`. See gen's docs/hypervisor.md (M4)
+for what it took.
 
 The bridge in the guest behaves like the host one: it offers every
 installed app that ships an `app_functions_v2.xml` asset (or only those

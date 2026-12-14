@@ -20,7 +20,10 @@ dm-verity is switched off in `vbmeta` (as `adb disable-verity` does; the
 guest's bootconfig says the device is unlocked) so the changed `odm` is
 accepted. Needs erofs-utils.
 
-Usage: guest/android/cf_disk.py IMG_DIR OUT [--bridge gen-android-bridge]
+Apps given with --apk go on the `gen` partition too and are installed
+(`pm install`) before the bridge starts, so their AppFunctions are offered.
+
+Usage: guest/android/cf_disk.py IMG_DIR OUT [--bridge gen-android-bridge [--apk APP.apk ...]]
 IMG_DIR is the build's aosp_cf_arm64_only_phone-img-*.zip, unpacked.
 """
 
@@ -80,7 +83,9 @@ on post-fs
     # sensors HAL: run the multi-HAL with no sub-HALs instead.
     mount none /odm/etc/gen/sensors-hals.conf /vendor/etc/sensors/hals.conf bind
 
-service gen_bridge /mnt/gen/gen-android-bridge /dev/hvc0
+# Install the apps put on the disk with --apk (every boot; pm skips the
+# work when nothing changed), then serve gen. ($$ is a $ to init.)
+service gen_bridge /system/bin/sh -c "for a in /mnt/gen/apps/*.apk; do [ -f $$a ] && pm install -r $$a; done; exec /mnt/gen/gen-android-bridge /dev/hvc0"
     user root
     group root
     seclabel u:r:su:s0
@@ -271,7 +276,7 @@ def disable_verity(out, vbmeta_at):
     out.write(struct.pack(">I", flags | VBMETA_DISABLE))
 
 
-def make(img_dir, out_path, bridge=None):
+def make(img_dir, out_path, bridge=None, apks=()):
     with tempfile.TemporaryDirectory() as tmp:
         metadata = os.path.join(tmp, "metadata")
         with open(metadata, "wb") as f:
@@ -284,11 +289,15 @@ def make(img_dir, out_path, bridge=None):
             os.mkdir(gen_root)
             shutil.copy(bridge, os.path.join(gen_root, "gen-android-bridge"))
             os.chmod(os.path.join(gen_root, "gen-android-bridge"), 0o755)
+            os.mkdir(os.path.join(gen_root, "apps"))
+            for apk in apks:
+                shutil.copy(apk, os.path.join(gen_root, "apps", os.path.basename(apk)))
+            size = GEN_PARTITION[2] + sum(os.path.getsize(a) for a in apks) // ALIGN * ALIGN * 2
             gen = os.path.join(tmp, "gen")
             with open(gen, "wb") as f:
-                f.truncate(GEN_PARTITION[2])
+                f.truncate(size)
             subprocess.run(["mkfs.ext4", "-q", "-F", "-b", "4096", "-L", "gen", "-d", gen_root, gen], check=True)
-            partitions.append(GEN_PARTITION)
+            partitions.append((GEN_PARTITION[0], GEN_PARTITION[1], size))
         layout = []
         at = ALIGN
         for name, image, size in partitions:
@@ -322,8 +331,11 @@ def main(argv):
     p.add_argument("img_dir")
     p.add_argument("out")
     p.add_argument("--bridge", help="gen-android-bridge, built for aarch64 (guest/android/bridge)")
+    p.add_argument("--apk", action="append", default=[], help="an app to install before the bridge starts; repeatable")
     a = p.parse_args(argv)
-    layout, disk = make(a.img_dir, a.out, a.bridge)
+    if a.apk and not a.bridge:
+        p.error("--apk needs --bridge")
+    layout, disk = make(a.img_dir, a.out, a.bridge, a.apk)
     for name, _, at, length in layout:
         print(f"  {name:22} {at >> 20:6} MiB  {length >> 20:6} MiB")
     print(f"{a.out}: {disk >> 20} MiB")
