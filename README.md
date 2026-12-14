@@ -17,6 +17,7 @@ in gen. This repository holds the Android side.
 | `bridge/android.py` | How the bridge reaches the device: metadata from each APK's `app_functions_v2.xml` asset, calls through `cmd app_function execute-app-function` |
 | `bridge/metadata.py` | AppFunctions XML to the JSON form gen reads (the same conversion as gen's) |
 | `tests/` | Checks that need no device: a fake adb with one notes app, gen's own provider checker, and gen's kernel booting against the bridge |
+| `sample/notes/` | A small app with two AppFunctions (createNote, deleteNote), to check the bridge on a real device |
 
 This is stage 1 of the plan in gen's `docs/providers.md`: the bridge runs on
 the host and the guest is an Android emulator. Later stages move the bridge
@@ -46,18 +47,34 @@ tests/run_tests.py --gen ../gen --kernel   # also boot gen's kernel (Rust, QEMU)
 
 CI runs both on every push (`.github/workflows/check.yml`).
 
-## Not verified yet
+## Checked on a device
 
-The tests use a fake adb. Against a real device, two things are still
-guesses, written down so they get checked first:
+The bridge has been run against an emulator (Android CANARY image, build
+ZP11.251121.011, API 36.1) with `sample/notes` installed, and passes gen's
+`tools/provider_check.py` there. What the device does, and the fake adb now
+copies:
 
-- The output of `execute-app-function`. Android 16 QPR1 prints
-  `Function return:` and then the result document; newer releases are
-  documented to print JSON. The bridge accepts both, and reads the value
-  under `androidAppfunctionsReturnValue` if the document has it.
-- That an app's metadata is the `assets/app_functions_v2.xml` asset, as the
-  `android.app.appfunctions.v2` property in androidx's own test manifest
-  names it. An app that names another file is left out for now.
+- Metadata is the `assets/app_functions_v2.xml` asset, named by the
+  `android.app.appfunctions.v2` property of androidx's
+  `PlatformAppFunctionService`. `tests/fixtures/app_functions_v2.xml` is the
+  file the androidx compiler (1.0.0-alpha09) wrote for `sample/notes`.
+- `execute-app-function` prints the result GenericDocument as JSON, every
+  property an array (`{"androidAppfunctionsReturnValue": [{"id": [1], ...}]}`),
+  and `{}` for a function that returns nothing. The bridge unwraps it by the
+  function's response type into the plain values gen expects.
+- A failure prints `Error executing app function:
+  android.app.appfunctions.AppFunctionException: MESSAGE (code N). See logcat
+  for more details.` and adb exits with 255.
+
+Not covered yet: apps whose AppFunctions are indexed without an
+`app_functions_v2.xml` asset (system apps such as the permission controller
+list functions in `list-app-functions` but ship no such asset); the bridge
+leaves them out.
+
+`sample/notes` is the app used for this, the same notes app the fake adb
+plays. Build it with `./gradlew assembleDebug` (needs the Android SDK with
+platform 37) and `adb install` it on an image that has the `app_function`
+service.
 
 ## License
 

@@ -2,9 +2,12 @@
 """A stand-in for adb and one device with a notes app installed.
 
 It answers the few commands the bridge uses, with the output formats of
-`pm path` and of Android 16 QPR1's `cmd app_function execute-app-function`
-("Function return:" then the result; "Error executing app function: CODE -
-..."). The app's state is kept in $FAKE_ADB_STATE between calls, and the
+`pm path` and of `cmd app_function execute-app-function` as a real device
+prints them (checked on an emulator, Android CANARY build ZP11.251121.011,
+against sample/notes): the result GenericDocument as JSON, every property
+an array; "{}" for nothing; on failure "Error executing app function:
+android.app.appfunctions.AppFunctionException: MESSAGE (code N). See logcat
+for more details." and adb exiting with 255. The app's state is kept in $FAKE_ADB_STATE between calls, and the
 APK it serves is $FAKE_ADB_APK.
 """
 
@@ -38,27 +41,29 @@ def save(state):
 
 
 def error(code, text):
-    print(f"Error executing app function: {code} - android.app.appfunctions.AppFunctionException: {text}")
+    print(f"Error executing app function: android.app.appfunctions.AppFunctionException: {text} (code {code})."
+          " See logcat for more details. ")
+    sys.exit(255)
 
 
-def result(value):
-    print("App function executed successfully.")
-    print("Function return:")
-    print(json.dumps({"androidAppfunctionsReturnValue": value}))
+def result(note):
+    doc = {"androidAppfunctionsReturnValue": [{k: [v] for k, v in note.items()}]}
+    print(json.dumps(doc, indent=2, ensure_ascii=False))
 
 
 def execute(opts):
     package, function = opts.get("--package"), opts.get("--function")
     if package != PACKAGE or function not in (CREATE, DELETE):
-        return error(1003, f"function {function} not found")
+        return error(1003, "IllegalArgumentException: App function not found.")
     try:
         params = json.loads(opts.get("--parameters", ""))
     except json.JSONDecodeError:
-        return print("Error: --parameters is not valid JSON")
+        print(f"Exception: org.json.JSONException: Value {opts.get('--parameters')} cannot be converted to JSONObject")
+        sys.exit(255)
     state = load()
     if function == CREATE:
         if not isinstance(params.get("title"), str):
-            return error(1001, "title is required")
+            return error(1001, "Parameter title should be the type of AppFunctionStringTypeMetadata(isNullable=false, description=)")
         note = {"id": state["next"], "title": params["title"]}
         state["next"] += 1
         state["notes"].append(note)
@@ -71,8 +76,6 @@ def execute(opts):
         return error(1500, f"no note {params['id']}")
     state["notes"] = left
     save(state)
-    print("App function executed successfully.")
-    print("Function return:")
     print("{}")
 
 

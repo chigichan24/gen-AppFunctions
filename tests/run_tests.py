@@ -45,13 +45,24 @@ def build_apk(path):
 def unit_tests(gen):
     print("unit")
     rv = "androidAppfunctionsReturnValue"
-    out = "App function executed successfully.\nFunction return:\n{\"androidAppfunctionsReturnValue\": {\"id\": 1}}\n"
-    check("parse a QPR1 result", parse_execute_output(out) == {rv: {"id": 1}})
-    check("parse a bare JSON result", parse_execute_output('{"androidAppfunctionsReturnValue": [1, 2]}') == {rv: [1, 2]})
-    check("parse a result of nothing", parse_execute_output("Function return:\n{}") == {rv: None})
-    err = parse_execute_output("Error executing app function: 1500 - android.app.appfunctions.AppFunctionException: no note 9\n")
-    check("parse an AppFunctionException", err == {"errorCode": 1500,
-          "errorMessage": "android.app.appfunctions.AppFunctionException: no note 9"}, err)
+    doc = metadata.from_xml(open(os.path.join(HERE, "fixtures", "app_functions_v2.xml"), "rb").read())
+    note = next(f for f in doc["appfunction"] if f["id"].endswith("#createNote"))["response"]["valueType"]
+    components = doc["AppFunctionComponentMetadataDocument"]
+    # As a device printed it for sample/notes.
+    out = '{\n  "androidAppfunctionsReturnValue": [\n    {\n      "id": [\n        1\n      ],\n' \
+          '      "title": [\n        "牛乳を買う"\n      ]\n    }\n  ]\n}\n'
+    check("parse a result document", parse_execute_output(out, note, components) == {rv: {"id": 1, "title": "牛乳を買う"}})
+    check("parse a result of nothing", parse_execute_output("{}\n") == {rv: None})
+    arr = {"type": "10", "itemType": {"type": "11", "dataTypeReference": "com.example.notes.Note"}}
+    two = '{"androidAppfunctionsReturnValue": [{"id": [1], "title": ["a"]}, {"id": [2], "title": ["b"]}]}'
+    check("an array of objects stays an array", parse_execute_output(two, arr, components)
+          == {rv: [{"id": 1, "title": "a"}, {"id": 2, "title": "b"}]})
+    one = '{"androidAppfunctionsReturnValue": [{"id": [1], "title": ["a"]}]}'
+    check("an array of one stays an array", parse_execute_output(one, arr, components) == {rv: [{"id": 1, "title": "a"}]})
+    check("with no metadata, one element is its value", parse_execute_output('{"androidAppfunctionsReturnValue": [3]}') == {rv: 3})
+    err = parse_execute_output("Error executing app function: android.app.appfunctions.AppFunctionException: "
+                               "no note 9 (code 1500). See logcat for more details. \n")
+    check("parse an AppFunctionException", err == {"errorCode": 1500, "errorMessage": "no note 9"}, err)
     try:
         parse_execute_output("Timed out")
         check("refuse output with no result", False, "accepted")

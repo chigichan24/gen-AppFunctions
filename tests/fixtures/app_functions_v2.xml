@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<!-- A small notes app's AppFunctions metadata, in the shape the androidx
-     AppFunctions compiler writes (see gen's conformance/upstream golden
-     files). Used to build tests/fixtures' fake APK. -->
 <appfunctions>
     <appfunction>
         <id>com.example.notes.NoteFunctions#createNote</id>
@@ -16,34 +13,15 @@
             <id>unused</id>
             <isRequired>true</isRequired>
             <name>title</name>
+            <description>The note's title.</description>
         </parameters>
         <response>
             <id>unused</id>
             <valueType>
+                <dataTypeReference>com.example.notes.Note</dataTypeReference>
                 <id>unused</id>
                 <isNullable>false</isNullable>
-                <objectQualifiedName>com.example.notes.Note</objectQualifiedName>
-                <properties>
-                    <dataTypeMetadata>
-                        <id>unused</id>
-                        <isNullable>false</isNullable>
-                        <type>7</type>
-                    </dataTypeMetadata>
-                    <id>unused</id>
-                    <name>id</name>
-                </properties>
-                <properties>
-                    <dataTypeMetadata>
-                        <id>unused</id>
-                        <isNullable>false</isNullable>
-                        <type>8</type>
-                    </dataTypeMetadata>
-                    <id>unused</id>
-                    <name>title</name>
-                </properties>
-                <required>id</required>
-                <required>title</required>
-                <type>3</type>
+                <type>11</type>
             </valueType>
         </response>
         <functionId>com.example.notes.NoteFunctions#createNote</functionId>
@@ -61,6 +39,7 @@
             <id>unused</id>
             <isRequired>true</isRequired>
             <name>id</name>
+            <description>The note's id.</description>
         </parameters>
         <response>
             <id>unused</id>
@@ -72,4 +51,40 @@
         </response>
         <functionId>com.example.notes.NoteFunctions#deleteNote</functionId>
     </appfunction>
+    <AppFunctionComponentMetadataDocument>
+        <dataTypes>
+            <dataTypeMetadata>
+                <id>unused</id>
+                <isNullable>true</isNullable>
+                <objectQualifiedName>com.example.notes.Note</objectQualifiedName>
+                <description>A note. </description>
+                <properties>
+                    <dataTypeMetadata>
+                        <id>unused</id>
+                        <isNullable>false</isNullable>
+                        <description>The note's id. </description>
+                        <type>7</type>
+                    </dataTypeMetadata>
+                    <id>unused</id>
+                    <name>id</name>
+                </properties>
+                <properties>
+                    <dataTypeMetadata>
+                        <id>unused</id>
+                        <isNullable>false</isNullable>
+                        <description>The note's title. </description>
+                        <type>8</type>
+                    </dataTypeMetadata>
+                    <id>unused</id>
+                    <name>title</name>
+                </properties>
+                <required>id</required>
+                <required>title</required>
+                <type>3</type>
+            </dataTypeMetadata>
+            <id>unused</id>
+            <name>com.example.notes.Note</name>
+        </dataTypes>
+        <id>unused</id>
+    </AppFunctionComponentMetadataDocument>
 </appfunctions>
