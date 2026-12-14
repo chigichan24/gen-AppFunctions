@@ -33,9 +33,17 @@ def main():
     ap.add_argument("--bundle", required=True)
     ap.add_argument("--seconds", type=int, default=20)
     args = ap.parse_args()
+    for gic in ("2", "3"):
+        if not boot(args, gic):
+            return 1
+    return providers(args)
+
+
+def boot(args, gic):
+    """Boot once with a GICv2 or GICv3 host and check the serial log."""
     out = subprocess.run(
         [sys.executable, os.path.join(args.gen, "tools", "qemu.py"), "--guest", os.path.abspath(args.bundle),
-         "--seconds", str(args.seconds)],
+         "--gic", gic, "--seconds", str(args.seconds)],
         cwd=args.gen, capture_output=True, text=True, timeout=args.seconds + 60,
     ).stdout
     missing = [e for e in EXPECT if e not in out]
@@ -48,12 +56,18 @@ def main():
             before = next(float(l.split()[-2]) for l in out.splitlines() if "gen-guest: uptime " in l and "after" not in l)
             if not 0.9 <= after - before <= 2.0:
                 missing.append(f"(sleep 1 took {after - before:.2f} s)")
+    if f"GICv{gic}: " not in out and gic == "3":
+        missing.append("(the guest found no GICv3)")
     if missing:
-        print("guest_boot: FAILED, missing:\n  " + "\n  ".join(missing))
+        print(f"guest_boot (GICv{gic}): FAILED, missing:\n  " + "\n  ".join(missing))
         print("serial log:\n  " + "\n  ".join(out.splitlines()))
-        return 1
-    print("guest_boot: ok (" + next(l for l in out.splitlines() if "gen-guest: kernel" in l).split("gen-guest: ")[1] + ")")
-    # gen's provider suite, with the provider in the guest.
+        return False
+    print(f"guest_boot (GICv{gic}): ok (" + next(l for l in out.splitlines() if "gen-guest: kernel" in l).split("gen-guest: ")[1] + ")")
+    return True
+
+
+def providers(args):
+    """gen's provider suite, with the provider in the guest."""
     conformance = subprocess.run(
         [sys.executable, os.path.join(args.gen, "tools", "conformance.py"), "-k", "providers",
          "--guest", os.path.abspath(args.bundle)],
