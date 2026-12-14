@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""A stand-in for adb and one device with a notes app installed.
+
+It answers the few commands the bridge uses, with the output formats of
+`pm path` and of Android 16 QPR1's `cmd app_function execute-app-function`
+("Function return:" then the result; "Error executing app function: CODE -
+..."). The app's state is kept in $FAKE_ADB_STATE between calls, and the
+APK it serves is $FAKE_ADB_APK.
+"""
+
+import json
+import os
+import shlex
+import shutil
+import sys
+
+PACKAGE = "com.example.notes"
+CREATE = "com.example.notes.NoteFunctions#createNote"
+DELETE = "com.example.notes.NoteFunctions#deleteNote"
+
+
+def fail(message, code=1):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def load():
+    try:
+        with open(os.environ["FAKE_ADB_STATE"]) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"notes": [], "next": 1}
+
+
+def save(state):
+    with open(os.environ["FAKE_ADB_STATE"], "w") as f:
+        json.dump(state, f)
+
+
+def error(code, text):
+    print(f"Error executing app function: {code} - android.app.appfunctions.AppFunctionException: {text}")
+
+
+def result(value):
+    print("App function executed successfully.")
+    print("Function return:")
+    print(json.dumps({"androidAppfunctionsReturnValue": value}))
+
+
+def execute(opts):
+    package, function = opts.get("--package"), opts.get("--function")
+    if package != PACKAGE or function not in (CREATE, DELETE):
+        return error(1003, f"function {function} not found")
+    try:
+        params = json.loads(opts.get("--parameters", ""))
+    except json.JSONDecodeError:
+        return print("Error: --parameters is not valid JSON")
+    state = load()
+    if function == CREATE:
+        if not isinstance(params.get("title"), str):
+            return error(1001, "title is required")
+        note = {"id": state["next"], "title": params["title"]}
+        state["next"] += 1
+        state["notes"].append(note)
+        save(state)
+        return result(note)
+    if not isinstance(params.get("id"), int):
+        return error(1001, "id is required")
+    left = [n for n in state["notes"] if n["id"] != params["id"]]
+    if len(left) == len(state["notes"]):
+        return error(1500, f"no note {params['id']}")
+    state["notes"] = left
+    save(state)
+    print("App function executed successfully.")
+    print("Function return:")
+    print("{}")
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["-s"]:
+        args = args[2:]
+    if args[:1] == ["pull"]:
+        if not args[1].startswith("/data/app/") or not args[1].endswith("base.apk"):
+            fail(f"adb: error: remote object '{args[1]}' does not exist")
+        shutil.copy(os.environ["FAKE_ADB_APK"], args[2])
+        return print(f"{args[1]}: 1 file pulled.")
+    if args[:1] != ["shell"] or len(args) != 2:
+        fail(f"fake adb: unsupported {args}")
+    words = shlex.split(args[1])  # what the device's shell would see
+    if words[:2] == ["pm", "path"]:
+        if words[2] == PACKAGE:
+            return print(f"package:/data/app/~~x/{PACKAGE}-1/base.apk")
+        return fail("", 1)
+    if words[:3] == ["cmd", "app_function", "execute-app-function"]:
+        opts = dict(zip(words[3::2], words[4::2]))
+        return execute(opts)
+    fail(f"fake adb: unsupported shell command {words}")
+
+
+if __name__ == "__main__":
+    main()

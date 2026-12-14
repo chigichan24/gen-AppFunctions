@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- A small notes app's AppFunctions metadata, in the shape the androidx
+     AppFunctions compiler writes (see gen's conformance/upstream golden
+     files). Used to build tests/fixtures' fake APK. -->
+<appfunctions>
+    <appfunction>
+        <id>com.example.notes.NoteFunctions#createNote</id>
+        <enabledByDefault>true</enabledByDefault>
+        <description>Create a note with a title. Returns the note.</description>
+        <parameters>
+            <dataTypeMetadata>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>8</type>
+            </dataTypeMetadata>
+            <id>unused</id>
+            <isRequired>true</isRequired>
+            <name>title</name>
+        </parameters>
+        <response>
+            <id>unused</id>
+            <valueType>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <objectQualifiedName>com.example.notes.Note</objectQualifiedName>
+                <properties>
+                    <dataTypeMetadata>
+                        <id>unused</id>
+                        <isNullable>false</isNullable>
+                        <type>7</type>
+                    </dataTypeMetadata>
+                    <id>unused</id>
+                    <name>id</name>
+                </properties>
+                <properties>
+                    <dataTypeMetadata>
+                        <id>unused</id>
+                        <isNullable>false</isNullable>
+                        <type>8</type>
+                    </dataTypeMetadata>
+                    <id>unused</id>
+                    <name>title</name>
+                </properties>
+                <required>id</required>
+                <required>title</required>
+                <type>3</type>
+            </valueType>
+        </response>
+        <functionId>com.example.notes.NoteFunctions#createNote</functionId>
+    </appfunction>
+    <appfunction>
+        <id>com.example.notes.NoteFunctions#deleteNote</id>
+        <enabledByDefault>true</enabledByDefault>
+        <description>Delete the note with this id.</description>
+        <parameters>
+            <dataTypeMetadata>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>7</type>
+            </dataTypeMetadata>
+            <id>unused</id>
+            <isRequired>true</isRequired>
+            <name>id</name>
+        </parameters>
+        <response>
+            <id>unused</id>
+            <valueType>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>0</type>
+            </valueType>
+        </response>
+        <functionId>com.example.notes.NoteFunctions#deleteNote</functionId>
+    </appfunction>
+</appfunctions>
