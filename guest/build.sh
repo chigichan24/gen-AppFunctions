@@ -16,7 +16,8 @@ BUSYBOX_DEB=${BUSYBOX_DEB:-http://ports.ubuntu.com/pool/main/b/busybox/busybox-s
 make="make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)"
 mkdir -p "$out"
 
-if [ ! -f "$out/Image" ]; then
+# Rebuilt when the options change.
+if [ ! -f "$out/Image" ] || [ "$here/linux/minimal.config" -nt "$out/Image" ]; then
     src=$out/linux-src
     if [ ! -d "$src" ]; then
         mkdir -p "$src"
