@@ -55,6 +55,10 @@ PARTITIONS = [
     # userdata.img is an f2fs image without that key).
     ("userdata", None, 8 << 30),
     ("metadata", "metadata", 16 << 20),  # an empty ext4, made below
+    # Factory reset protection, which the system server's
+    # PersistentDataBlockService opens (it formats a zeroed one); without it
+    # the system server aborts on boot.
+    ("frp", None, 1 << 20),
 ]
 # With --bridge: an ext4 holding the bridge, made below.
 GEN_PARTITION = ("gen", "gen", 16 << 20)

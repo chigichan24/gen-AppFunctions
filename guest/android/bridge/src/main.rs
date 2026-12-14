@@ -7,8 +7,8 @@
 //!   gen-android-bridge --oemlock /dev/hvc10
 //!
 //! Without --package, every installed app that declares AppFunctions is
-//! offered. Metadata is read from each APK when gen asks for the list;
-//! each call is one `cmd app_function execute-app-function`.
+//! offered. Metadata is read from each APK when the bridge starts; each
+//! call is one `cmd app_function execute-app-function`.
 
 mod android;
 mod apk;
@@ -30,6 +30,8 @@ struct Bridge {
     only: Vec<String>,
     /// package -> its metadata, as last listed.
     documents: HashMap<String, Value>,
+    /// What `list` answers, once read.
+    packages: Option<Vec<Value>>,
 }
 
 pub fn log(message: &str) {
@@ -52,7 +54,17 @@ impl Bridge {
         })
     }
 
+    /// The apps offered, as read when the bridge started (`scan`):
+    /// listing them again on every request would read every APK.
     fn list(&mut self) -> Result<Vec<Value>, String> {
+        if self.packages.is_none() {
+            self.scan()?;
+        }
+        Ok(self.packages.clone().unwrap_or_default())
+    }
+
+    /// Read the metadata of every app to offer.
+    fn scan(&mut self) -> Result<(), String> {
         let installed = android::installed()?;
         self.documents.clear();
         let mut packages = Vec::new();
@@ -75,7 +87,9 @@ impl Bridge {
                 Err(e) => log(&format!("leaving out {name}: {e}")),
             }
         }
-        Ok(packages)
+        log(&format!("{} apps with AppFunctions", packages.len()));
+        self.packages = Some(packages);
+        Ok(())
     }
 
     fn execute(&self, request: &Value) -> Result<Value, String> {
@@ -151,10 +165,18 @@ fn main() {
         log(&format!("{path}: {e}"));
         std::process::exit(1)
     });
+    // Read the apps first: gen gives a list request seconds, and reading
+    // every APK takes longer than that in an emulated guest. gen's hello
+    // is answered once this is done.
     raw(&link);
+    let mut bridge = Bridge { only, documents: HashMap::new(), packages: None };
+    if let Err(e) = bridge.scan() {
+        log(&format!("reading the installed apps: {e}; trying again when gen asks"));
+    }
+    // Requests that came meanwhile are answered now; gen drops answers to
+    // hellos it has given up on.
     log(&format!("serving {PROTOCOL} on {path}"));
     let mut out = link.try_clone().expect("the link");
-    let mut bridge = Bridge { only, documents: HashMap::new() };
     for line in BufReader::new(link).lines() {
         let Ok(line) = line else { break };
         let Ok(request) = serde_json::from_str::<Value>(&line) else {
