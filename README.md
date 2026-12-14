@@ -52,6 +52,24 @@ guest/build.sh                                         # Ubuntu 24.04, ~3 min
 tests/guest_boot.py --gen ../gen --bundle guest/out/guest.bundle
 ```
 
+## Android under gen
+
+`guest/android/` turns an AOSP Cuttlefish build (target
+`aosp_cf_arm64_only_phone-userdebug`, the `-img-*.zip` from
+ci.android.com, unpacked) into what gen's hypervisor boots:
+
+```sh
+guest/android/cf_bundle.py IMG_DIR cf.bundle   # kernel, ramdisks, bootconfig
+guest/android/cf_disk.py IMG_DIR cf.disk       # GPT disk: super, vbmeta, userdata, ...
+# in gen
+tools/qemu.py --guest cf.bundle --guest-gib 2 --guest-disk cf.disk --gic 3 --seconds 1800
+```
+
+The bundle does what Cuttlefish's bootloader does; the bootconfig points
+Android at gen's PCI host bridge for its disk and picks HALs that need no
+Cuttlefish host services. Android's init gets as far as starting zygote;
+see gen's docs/hypervisor.md (M4) for where it stands.
+
 ## Checking it
 
 ```sh
