@@ -77,10 +77,11 @@ Cuttlefish host services, and sets up graphics as Cuttlefish's
 `--bridge` puts the bridge on the disk (a `gen` partition, and an init
 script in a rebuilt `odm`; dm-verity is switched off, needs erofs-utils);
 Android's init starts it once the system has booted, after installing
-the apps given with `--apk`. Android boots to completion and gen attaches
-to the bridge; the AOSP image ships no app with AppFunctions metadata, so
-calls need one installed with `--apk`. See gen's docs/hypervisor.md (M4)
-for what it took.
+and compiling the apps given with `--apk`. Android boots to completion,
+gen attaches to the bridge, and with `sample/notes` given as `--apk` gen
+calls its `createNote` in the guest (the AOSP image itself ships no app
+with AppFunctions metadata). See gen's docs/hypervisor.md (M4) for what
+it took.
 
 The bridge in the guest behaves like the host one: it offers every
 installed app that ships an `app_functions_v2.xml` asset (or only those
