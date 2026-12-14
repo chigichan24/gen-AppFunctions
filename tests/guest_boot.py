@@ -33,17 +33,20 @@ def main():
     ap.add_argument("--bundle", required=True)
     ap.add_argument("--seconds", type=int, default=20)
     args = ap.parse_args()
-    for gic in ("2", "3"):
-        if not boot(args, gic):
+    # GICv2 with 256 MiB of guest RAM; GICv3 with 1 GiB more, which gen
+    # finds in the device tree and the guest must see.
+    for gic, gib in (("2", 0), ("3", 1)):
+        if not boot(args, gic, gib):
             return 1
     return providers(args)
 
 
-def boot(args, gic):
-    """Boot once with a GICv2 or GICv3 host and check the serial log."""
+def boot(args, gic, gib):
+    """Boot once with a GICv2 or GICv3 host and `gib` GiB more guest RAM,
+    and check the serial log."""
     out = subprocess.run(
         [sys.executable, os.path.join(args.gen, "tools", "qemu.py"), "--guest", os.path.abspath(args.bundle),
-         "--gic", gic, "--seconds", str(args.seconds)],
+         "--gic", gic, "--guest-gib", str(gib), "--seconds", str(args.seconds)],
         cwd=args.gen, capture_output=True, text=True, timeout=args.seconds + 60,
     ).stdout
     missing = [e for e in EXPECT if e not in out]
@@ -56,13 +59,17 @@ def boot(args, gic):
             before = next(float(l.split()[-2]) for l in out.splitlines() if "gen-guest: uptime " in l and "after" not in l)
             if not 0.9 <= after - before <= 2.0:
                 missing.append(f"(sleep 1 took {after - before:.2f} s)")
+    total = next((int(l.split()[-2]) for l in out.splitlines() if "MemTotal:" in l), 0)
+    if not (gib + 0.2) * 1024 * 1024 < total <= (gib + 0.25) * 1024 * 1024:
+        missing.append(f"(the guest has {total} kB of memory, expected 256 MiB + {gib} GiB)")
     if f"GICv{gic}: " not in out and gic == "3":
         missing.append("(the guest found no GICv3)")
     if missing:
         print(f"guest_boot (GICv{gic}): FAILED, missing:\n  " + "\n  ".join(missing))
         print("serial log:\n  " + "\n  ".join(out.splitlines()))
         return False
-    print(f"guest_boot (GICv{gic}): ok (" + next(l for l in out.splitlines() if "gen-guest: kernel" in l).split("gen-guest: ")[1] + ")")
+    kernel = next(l for l in out.splitlines() if "gen-guest: kernel" in l).split("gen-guest: ")[1]
+    print(f"guest_boot (GICv{gic}, +{gib} GiB): ok ({kernel}, {total} kB)")
     return True
 
 
