@@ -1,0 +1,22 @@
+[package]
+name = "gen-guest-provider"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# The provider that runs inside the guest under gen's hypervisor and
+# answers gen-provider/1 on the guest's virtio console (/dev/hvc0).
+# Milestone 3 of gen's docs/hypervisor.md: it plays the same notes app as
+# gen's tools/provider_stub.py, so gen's `providers` conformance suite can
+# run against it. The Android bridge replaces it in milestone 4.
+
+[dependencies]
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

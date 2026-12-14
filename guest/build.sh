@@ -1,12 +1,13 @@
 #!/bin/sh
-# Build the minimal Linux guest bundle for gen's hypervisor (milestone 2 of
-# gen's docs/hypervisor.md): an arm64 Linux kernel with only what gen's
-# virtual machine has (minimal.config), and an initramfs with busybox and
-# initramfs/init. Output: guest/out/guest.bundle.
+# Build the minimal Linux guest bundle for gen's hypervisor (milestones 2
+# and 3 of gen's docs/hypervisor.md): an arm64 Linux kernel with only what
+# gen's virtual machine has (minimal.config), and an initramfs with
+# busybox, initramfs/init and the provider (provider/, Rust).
+# Output: guest/out/guest.bundle.
 #
 # Needs (Ubuntu 24.04): gcc-aarch64-linux-gnu flex bison bc libelf-dev
 # libssl-dev cpio linux-source-6.8.0 (the kernel source, from Ubuntu's
-# archive), curl. Override LINUX_TARBALL or BUSYBOX_DEB to use others.
+# archive), curl, and Rust with the aarch64-unknown-linux-gnu target. Override LINUX_TARBALL or BUSYBOX_DEB to use others.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${OUT:-$here/out}
@@ -39,12 +40,16 @@ if [ ! -f "$out/busybox" ]; then
     cp "$out/busybox-deb/usr/bin/busybox" "$out/busybox"
 fi
 
+( cd "$here/provider" && cargo build --release --quiet )
+provider=$here/provider/target/aarch64-unknown-linux-gnu/release/gen-guest-provider
+
 root=$out/initramfs
 rm -rf "$root"
 mkdir -p "$root/bin" "$root/dev" "$root/proc" "$root/sys"
 cp "$out/busybox" "$root/bin/busybox"
 cp "$here/initramfs/init" "$root/init"
-chmod 755 "$root/init" "$root/bin/busybox"
+cp "$provider" "$root/bin/gen-guest-provider"
+chmod 755 "$root/init" "$root/bin/busybox" "$root/bin/gen-guest-provider"
 # The kernel opens /dev/console before devtmpfs exists; a cpio list makes
 # the node without needing root.
 (

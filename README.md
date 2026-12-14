@@ -17,8 +17,8 @@ in gen. This repository holds the Android side.
 | `bridge/android.py` | How the bridge reaches the device: metadata from each APK's `app_functions_v2.xml` asset, calls through `cmd app_function execute-app-function` |
 | `bridge/metadata.py` | AppFunctions XML to the JSON form gen reads (the same conversion as gen's) |
 | `tests/` | Checks that need no device: a fake adb with one notes app, gen's own provider checker, and gen's kernel booting against the bridge |
-| `guest/` | The guest that runs under gen's own hypervisor (gen's `docs/hypervisor.md`): `build.sh` makes a guest bundle from a minimal Linux kernel (`linux/minimal.config`) and a busybox initramfs (`initramfs/init`); `bundle.py` packs it |
-| `tests/guest_boot.py` | Boots a guest bundle under gen (QEMU at EL2) and checks the guest's init ran, its timer works and it powered off |
+| `guest/` | The guest that runs under gen's own hypervisor (gen's `docs/hypervisor.md`): `build.sh` makes a guest bundle from a minimal Linux kernel (`linux/minimal.config`), a busybox initramfs (`initramfs/init`) and `provider/` (Rust), which answers `gen-provider/1` on the guest's virtio console; `bundle.py` packs it |
+| `tests/guest_boot.py` | Boots a guest bundle under gen (QEMU at EL2), checks the guest booted and its provider attached, then runs gen's `providers` suite with the guest as the provider |
 | `sample/notes/` | A small app with two AppFunctions (createNote, deleteNote), to check the bridge on a real device |
 
 This is stage 1 of the plan in gen's `docs/providers.md`: the bridge runs on
@@ -43,8 +43,9 @@ tools/qemu.py --model fake --provider /tmp/provider.sock --interactive
 ## The guest under gen
 
 Stage 3 runs the guest under gen's EL2 hypervisor instead of a separate
-emulator. Today the guest is a minimal Linux (milestone 2 in gen's
-`docs/hypervisor.md`); the Android guest with the bridge inside comes later.
+emulator. Today the guest is a minimal Linux whose provider plays the same
+notes app as gen's stub (milestones 2 and 3 in gen's `docs/hypervisor.md`);
+the Android guest with the real bridge inside comes next.
 
 ```sh
 guest/build.sh                                         # Ubuntu 24.04, ~3 min

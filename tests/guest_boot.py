@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Boot the guest bundle under gen's hypervisor and check what it says.
+"""Boot the guest bundle under gen's hypervisor and check it.
 
-Milestone 2 of gen's docs/hypervisor.md: gen, started at EL2 in QEMU, finds
-the bundle, boots the Linux kernel in it as an isolated guest, and the
-guest's init runs, sees its timer tick, and powers off.
+Milestones 2 and 3 of gen's docs/hypervisor.md: gen, started at EL2 in
+QEMU, finds the bundle and boots the Linux kernel in it as an isolated
+guest; the guest's init runs and sees its timer tick; the provider inside
+the guest answers gen-provider/1 over the virtio console gen gives it, and
+gen registers its AppFunctions. Then gen's own `providers` conformance
+suite runs with the guest as the provider instead of gen's host-side stub.
 
   tests/guest_boot.py --gen ../gen --bundle guest/out/guest.bundle
 """
@@ -19,7 +22,8 @@ EXPECT = [
     "guest: gen-guest: init running",
     "guest: gen-guest: kernel ",
     "guest: gen-guest: uptime after sleep 1: ",
-    "gen: guest stopped: PowerOff",
+    "guest: gen-guest-provider: serving gen-provider/1 on /dev/hvc0",
+    "gen: provider guest: 5 AppFunctions from 1 packages",
 ]
 
 
@@ -27,7 +31,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gen", required=True, help="a checkout of gen, with the kernel built")
     ap.add_argument("--bundle", required=True)
-    ap.add_argument("--seconds", type=int, default=60)
+    ap.add_argument("--seconds", type=int, default=20)
     args = ap.parse_args()
     out = subprocess.run(
         [sys.executable, os.path.join(args.gen, "tools", "qemu.py"), "--guest", os.path.abspath(args.bundle),
@@ -49,6 +53,16 @@ def main():
         print("serial log:\n  " + "\n  ".join(out.splitlines()))
         return 1
     print("guest_boot: ok (" + next(l for l in out.splitlines() if "gen-guest: kernel" in l).split("gen-guest: ")[1] + ")")
+    # gen's provider suite, with the provider in the guest.
+    conformance = subprocess.run(
+        [sys.executable, os.path.join(args.gen, "tools", "conformance.py"), "-k", "providers",
+         "--guest", os.path.abspath(args.bundle)],
+        cwd=args.gen, capture_output=True, text=True, timeout=900,
+    )
+    print(conformance.stdout.strip().splitlines()[-1] if conformance.stdout.strip() else conformance.stderr)
+    if conformance.returncode != 0:
+        print(conformance.stdout + conformance.stderr)
+        return 1
     return 0
 
 

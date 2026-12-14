@@ -1,17 +1,21 @@
 #!/bin/busybox sh
-# First process of the minimal Linux guest (milestone 2 of gen's
-# docs/hypervisor.md). Shows that the guest booted under gen, then powers
-# off, which gen sees as PSCI SYSTEM_OFF.
+# First process of the minimal Linux guest under gen's hypervisor. Shows
+# the guest booted and its timer works, then becomes the provider: it
+# answers gen-provider/1 on the virtio console gen gives the guest
+# (/dev/hvc0), as stage 3 of gen's docs/providers.md describes.
 /bin/busybox --install -s /bin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev
 echo "gen-guest: init running"
 echo "gen-guest: kernel $(uname -r) on $(uname -m), $(grep -c ^processor /proc/cpuinfo) CPU"
 echo "gen-guest: memory $(grep MemTotal /proc/meminfo | tr -s ' ')"
-echo "gen-guest: interrupts:"
-cat /proc/interrupts
 echo "gen-guest: uptime $(cut -d' ' -f1 /proc/uptime) s"
 sleep 1
 echo "gen-guest: uptime after sleep 1: $(cut -d' ' -f1 /proc/uptime) s"
-echo "gen-guest: powering off"
-poweroff -f
+if [ ! -c /dev/hvc0 ]; then
+    echo "gen-guest: no provider link (/dev/hvc0); powering off"
+    poweroff -f
+fi
+echo "gen-guest: starting the provider on /dev/hvc0"
+exec /bin/gen-guest-provider /dev/hvc0
