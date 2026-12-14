@@ -51,7 +51,9 @@ CI runs both on every push (`.github/workflows/check.yml`).
 
 The bridge has been run against an emulator (Android CANARY image, build
 ZP11.251121.011, API 36.1) with `sample/notes` installed, and passes gen's
-`tools/provider_check.py` there. What the device does, and the fake adb now
+`tools/provider_check.py` there. gen's kernel in QEMU, linked to that bridge with
+`tools/qemu.py --model manual --provider SOCKET`, listed both functions,
+called `createNote` on the emulator and got the note back as its result. What the device does, and the fake adb now
 copies:
 
 - Metadata is the `assets/app_functions_v2.xml` asset, named by the
