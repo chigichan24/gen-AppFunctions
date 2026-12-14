@@ -17,6 +17,8 @@ in gen. This repository holds the Android side.
 | `bridge/android.py` | How the bridge reaches the device: metadata from each APK's `app_functions_v2.xml` asset, calls through `cmd app_function execute-app-function` |
 | `bridge/metadata.py` | AppFunctions XML to the JSON form gen reads (the same conversion as gen's) |
 | `tests/` | Checks that need no device: a fake adb with one notes app, gen's own provider checker, and gen's kernel booting against the bridge |
+| `guest/` | The guest that runs under gen's own hypervisor (gen's `docs/hypervisor.md`): `build.sh` makes a guest bundle from a minimal Linux kernel (`linux/minimal.config`) and a busybox initramfs (`initramfs/init`); `bundle.py` packs it |
+| `tests/guest_boot.py` | Boots a guest bundle under gen (QEMU at EL2) and checks the guest's init ran, its timer works and it powered off |
 | `sample/notes/` | A small app with two AppFunctions (createNote, deleteNote), to check the bridge on a real device |
 
 This is stage 1 of the plan in gen's `docs/providers.md`: the bridge runs on
@@ -36,6 +38,17 @@ bridge/gen_provider_bridge.py --socket /tmp/provider.sock --package com.example.
 # in a checkout of gen
 tools/provider_check.py --socket /tmp/provider.sock   # check the bridge
 tools/qemu.py --model fake --provider /tmp/provider.sock --interactive
+```
+
+## The guest under gen
+
+Stage 3 runs the guest under gen's EL2 hypervisor instead of a separate
+emulator. Today the guest is a minimal Linux (milestone 2 in gen's
+`docs/hypervisor.md`); the Android guest with the bridge inside comes later.
+
+```sh
+guest/build.sh                                         # Ubuntu 24.04, ~3 min
+tests/guest_boot.py --gen ../gen --bundle guest/out/guest.bundle
 ```
 
 ## Checking it

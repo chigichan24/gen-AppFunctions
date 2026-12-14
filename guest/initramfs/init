@@ -1,0 +1,17 @@
+#!/bin/busybox sh
+# First process of the minimal Linux guest (milestone 2 of gen's
+# docs/hypervisor.md). Shows that the guest booted under gen, then powers
+# off, which gen sees as PSCI SYSTEM_OFF.
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+echo "gen-guest: init running"
+echo "gen-guest: kernel $(uname -r) on $(uname -m), $(grep -c ^processor /proc/cpuinfo) CPU"
+echo "gen-guest: memory $(grep MemTotal /proc/meminfo | tr -s ' ')"
+echo "gen-guest: interrupts:"
+cat /proc/interrupts
+echo "gen-guest: uptime $(cut -d' ' -f1 /proc/uptime) s"
+sleep 1
+echo "gen-guest: uptime after sleep 1: $(cut -d' ' -f1 /proc/uptime) s"
+echo "gen-guest: powering off"
+poweroff -f
