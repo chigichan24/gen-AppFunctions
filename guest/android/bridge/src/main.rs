@@ -4,6 +4,7 @@
 //!
 //!   gen-android-bridge [/dev/hvc0] [--package NAME ...]
 //!   gen-android-bridge --xml-to-json app_functions_v2.xml
+//!   gen-android-bridge --oemlock /dev/hvc10
 //!
 //! Without --package, every installed app that declares AppFunctions is
 //! offered. Metadata is read from each APK when gen asks for the list;
@@ -12,6 +13,7 @@
 mod android;
 mod apk;
 mod metadata;
+mod oemlock;
 
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -30,7 +32,7 @@ struct Bridge {
     documents: HashMap<String, Value>,
 }
 
-fn log(message: &str) {
+pub fn log(message: &str) {
     eprintln!("gen-android-bridge: {message}");
 }
 
@@ -117,6 +119,15 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--package" => only.extend(args.next()),
+            // Stand in for Cuttlefish's OEM lock host service (oemlock.rs).
+            "--oemlock" => {
+                let path = args.next().unwrap_or_else(|| "/dev/hvc10".into());
+                if let Err(e) = oemlock::serve(&path) {
+                    log(&e);
+                    std::process::exit(1)
+                }
+                return;
+            }
             // Print an app_functions_v2.xml as the JSON gen gets (for tests).
             "--xml-to-json" => {
                 let file = args.next().unwrap_or_default();

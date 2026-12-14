@@ -59,6 +59,9 @@ PARTITIONS = [
 # With --bridge: an ext4 holding the bridge, made below.
 GEN_PARTITION = ("gen", "gen", 16 << 20)
 
+# HALs that talk to Cuttlefish host services over consoles and vsock.
+CRASH_LOOPING = ["bt_hci", "vendor.uwb_hal", "vendor.threadnetwork_hal", "vendor.ril-daemon", "nfc_hal_service"]
+
 # Run by init from /odm/etc/init. SELinux is permissive in this guest
 # (cf_bundle.py); the bridge runs as root in the su domain, which
 # userdebug builds have, so `cmd app_function` may run any app's function.
@@ -68,6 +71,10 @@ GEN_RC = """\
 on post-fs
     mkdir /mnt/gen 0755 root root
     mount ext4 /dev/block/by-name/gen /mnt/gen ro
+    # Cuttlefish's sensors sub-HAL asks a host service (on hvc18) for its
+    # sensors and aborts without one, and the system server waits for the
+    # sensors HAL: run the multi-HAL with no sub-HALs instead.
+    mount none /odm/etc/gen/sensors-hals.conf /vendor/etc/sensors/hals.conf bind
 
 service gen_bridge /mnt/gen/gen-android-bridge /dev/hvc0
     user root
@@ -77,7 +84,37 @@ service gen_bridge /mnt/gen/gen-android-bridge /dev/hvc0
 
 on property:sys.boot_completed=1
     start gen_bridge
-"""
+
+# The OEM lock HAL asks a Cuttlefish host service on hvc10, and the system
+# server waits for that HAL: the bridge binary stands in for the service.
+service gen_oemlock /mnt/gen/gen-android-bridge --oemlock /dev/hvc10
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled
+
+on post-fs-data
+    start gen_oemlock
+
+# Cuttlefish's logcat on hvc2 stops after a while; gen reads this one
+# instead (a shell redirect, so logcat never tries to rotate the console).
+service gen_logcat /system/bin/sh -c "exec /system/bin/logcat -b all -v threadtime '*:I' 'SystemServerTiming:D' > /dev/hvc2"
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled
+
+on property:init.svc.seriallogging=running
+    stop seriallogging
+    start gen_logcat
+
+# HALs that need a Cuttlefish host service gen does not have: they would
+# only crash and be restarted, over and over, which costs an emulated guest
+# dearly.
+""" + "".join(f"""
+on property:init.svc.{name}=restarting
+    stop {name}
+""" for name in CRASH_LOOPING)
 # Labels for the rebuilt odm, as the platform's file_contexts gives them.
 ODM_FILE_CONTEXTS = """\
 /odm(/.*)?          u:object_r:vendor_file:s0
@@ -204,6 +241,9 @@ def add_gen_rc(out, super_at, tmp):
     os.makedirs(os.path.join(root, "etc", "init"), exist_ok=True)
     with open(os.path.join(root, "etc", "init", "gen.rc"), "w") as f:
         f.write(GEN_RC)
+    os.makedirs(os.path.join(root, "etc", "gen"), exist_ok=True)
+    with open(os.path.join(root, "etc", "gen", "sensors-hals.conf"), "w") as f:
+        f.write("# gen: no sensors sub-HALs\n")
     contexts = os.path.join(tmp, "odm_file_contexts")
     with open(contexts, "w") as f:
         f.write(ODM_FILE_CONTEXTS)

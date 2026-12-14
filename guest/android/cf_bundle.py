@@ -42,6 +42,10 @@ BOOTCONFIG = {
     "androidboot.hypervisor.vm.supported": "0",
     "androidboot.hypervisor.protected_vm.supported": "0",
     "androidboot.lcd_density": "320",
+    # Emulated, gen's guest is many times slower than a phone: Android
+    # scales its timeouts (system_server's watchdog among them) by this,
+    # or kills the system server before it has booted.
+    "androidboot.hw_timeout_multiplier": "20",
     "androidboot.setupwizard_mode": "DISABLED",
     "androidboot.enable_bootanimation": "0",
     "androidboot.adb.enabled": "1",
@@ -56,6 +60,14 @@ BOOTCONFIG = {
     "androidboot.vendor.apex.com.android.hardware.weaver": "none",
     "androidboot.vendor.apex.com.android.hardware.graphics.composer": "com.android.hardware.graphics.composer.ranchu",
     "androidboot.vendor.apex.com.google.emulated.camera.provider.hal": "com.google.emulated.camera.provider.hal",
+    # The lights HAL parses its vsock port at start (and panics without
+    # one), and the system server waits for that HAL. Nothing on gen's
+    # side connects to it.
+    "androidboot.vsock_lights_port": "6900",
+    "androidboot.vsock_lights_cid": "3",
+    # No sound device: as Cuttlefish without audio.
+    "androidboot.audio.tinyalsa.ignore_output": "true",
+    "androidboot.audio.tinyalsa.simulate_input": "true",
     # Graphics as Cuttlefish's --gpu_mode=guest_swiftshader sets it up: gen's
     # virtio GPU is 2D only, so the guest renders on its CPU (SwiftShader
     # behind ANGLE) and composes with the ranchu composer over DRM.
