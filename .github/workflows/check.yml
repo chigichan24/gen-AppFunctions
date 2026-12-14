@@ -1,0 +1,25 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out gen
+        uses: actions/checkout@v4
+        with:
+          repository: chigichan24/gen
+          path: gen
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm
+      - name: Install the Rust toolchain
+        working-directory: gen/kernel
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Check the bridge against gen
+        run: tests/run_tests.py --gen gen --kernel
