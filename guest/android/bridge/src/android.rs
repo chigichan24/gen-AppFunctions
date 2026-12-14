@@ -29,14 +29,45 @@ fn run(program: &str, args: &[&str]) -> Result<(bool, String), String> {
     Ok((out.status.success(), text))
 }
 
+/// How long the platform waits for the app (`--timeout-duration`): under
+/// gen's 120 s deadline for a guest provider, since an app's first call on
+/// an emulated CPU can take a minute.
+const TIMEOUT_SECONDS: &str = "110";
+
+/// The user in the foreground (`am get-current-user`), or user 0. Without
+/// `--user`, execute-app-function run from init (as root, not from adb)
+/// fails with "User is not unlocked" even once that user is unlocked.
+fn current_user() -> String {
+    run("am", &["get-current-user"])
+        .ok()
+        .filter(|(ok, _)| *ok)
+        .and_then(|(_, out)| out.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+        .to_string()
+}
+
 /// Run one AppFunction; an ExecuteAppFunctionResponse or an
 /// AppFunctionException as gen-provider/1 expects. `document` is the app's
 /// metadata, which says how to unwrap the result.
 pub fn execute(package: &str, function: &str, parameters: &Value, document: &Value) -> Result<Value, String> {
     let params = parameters.to_string();
+    let user = current_user();
     let (ok, out) = run(
         "cmd",
-        &["app_function", "execute-app-function", "--package", package, "--function", function, "--parameters", &params],
+        &[
+            "app_function",
+            "execute-app-function",
+            "--package",
+            package,
+            "--function",
+            function,
+            "--parameters",
+            &params,
+            "--user",
+            &user,
+            "--timeout-duration",
+            TIMEOUT_SECONDS,
+        ],
     )?;
     if !ok && error(&out).is_none() {
         return Err(format!("execute-app-function failed: {}", head(&out)));

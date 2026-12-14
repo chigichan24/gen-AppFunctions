@@ -101,6 +101,8 @@ def main():
         if words[2] == PACKAGE:
             return print(f"package:/data/app/~~x/{PACKAGE}-1/base.apk")
         return fail("", 1)
+    if words == ["am", "get-current-user"]:
+        return print(0)
     if words[:3] == ["cmd", "app_function", "execute-app-function"]:
         opts = dict(zip(words[3::2], words[4::2]))
         return execute(opts)

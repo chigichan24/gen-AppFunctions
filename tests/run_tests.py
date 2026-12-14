@@ -132,7 +132,7 @@ def start_guest_bridge(tmp, apk, binary):
     guest), reached through a Unix socket like the host bridge."""
     bin_dir = os.path.join(tmp, "bin")
     os.mkdir(bin_dir)
-    for tool in ("pm", "cmd"):
+    for tool in ("pm", "cmd", "am"):
         with open(os.path.join(bin_dir, tool), "w") as f:
             f.write(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'fake_adb.py'))}"
                     f' shell "$({shlex.quote(sys.executable)} -c \'import shlex, sys; print(shlex.join(sys.argv[1:]))\''
