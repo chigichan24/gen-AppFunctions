@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Check the bridge without a device: unit tests, gen's provider checker,
+"""Check the bridges without a device: unit tests, gen's provider checker,
 and (with --kernel) gen's kernel accepting what the bridge lists.
 
 A fake adb (tests/fake_adb.py) plays a device with one notes app, built
-here as an APK that carries tests/fixtures/app_functions_v2.xml.
+here as an APK that carries tests/fixtures/app_functions_v2.xml. The same
+checks run against both bridges: the host one (bridge/, over adb) and the
+one that runs inside an Android guest (guest/android/bridge/, Rust), built
+for this machine and given `pm` and `cmd` that are the fake adb's shell.
 
   tests/run_tests.py --gen ../gen             # needs a checkout of gen
   tests/run_tests.py --gen ../gen --kernel    # also boot gen in QEMU
 """
 
 import argparse
+import pty
+import threading
 import glob
 import os
+import json
+import shlex
 import socket
 import subprocess
 import sys
@@ -37,7 +44,7 @@ def check(name, ok, detail=""):
 
 
 def build_apk(path):
-    with zipfile.ZipFile(path, "w") as apk:
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as apk:
         apk.writestr("AndroidManifest.xml", b"binary manifest, unused by the bridge")
         apk.write(os.path.join(HERE, "fixtures", "app_functions_v2.xml"), metadata.ASSET)
 
@@ -95,6 +102,85 @@ def start_bridge(tmp, apk):
                              "--socket", sock, "--package", "com.example.notes", "--package", "com.example.absent",
                              "--adb", os.path.join(HERE, "fake_adb.py")], env=env)
     wait_for(sock)
+    return proc, sock
+
+
+GUEST_BRIDGE = os.path.join(ROOT, "guest", "android", "bridge")
+
+
+def build_guest_bridge():
+    """The in-guest bridge, built for this machine."""
+    subprocess.run(["cargo", "build", "--quiet", "--release", "--target", "x86_64-unknown-linux-gnu"],
+                   cwd=GUEST_BRIDGE, check=True)
+    return os.path.join(GUEST_BRIDGE, "target", "x86_64-unknown-linux-gnu", "release", "gen-android-bridge")
+
+
+def guest_bridge_metadata(gen, binary):
+    print("in-guest bridge: metadata")
+    files = sorted(glob.glob(os.path.join(gen, "conformance", "upstream", "androidx-appfunctions", "*.xml")))
+    files.append(os.path.join(HERE, "fixtures", "app_functions_v2.xml"))
+    differ = []
+    for f in files:
+        done = subprocess.run([binary, "--xml-to-json", f], capture_output=True, text=True)
+        if done.returncode != 0 or json.loads(done.stdout) != metadata.from_xml(open(f, "rb").read()):
+            differ.append(os.path.basename(f))
+    check(f"XML to JSON matches the host bridge's on {len(files)} files", not differ, differ)
+
+
+def start_guest_bridge(tmp, apk, binary):
+    """The in-guest bridge on a pseudo-terminal (as /dev/hvc0 is one in the
+    guest), reached through a Unix socket like the host bridge."""
+    bin_dir = os.path.join(tmp, "bin")
+    os.mkdir(bin_dir)
+    for tool in ("pm", "cmd"):
+        with open(os.path.join(bin_dir, tool), "w") as f:
+            f.write(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'fake_adb.py'))}"
+                    f' shell "$({shlex.quote(sys.executable)} -c \'import shlex, sys; print(shlex.join(sys.argv[1:]))\''
+                    f' {tool} "$@")"\n')
+        os.chmod(os.path.join(bin_dir, tool), 0o755)
+    other = os.path.join(tmp, "settings.apk")
+    with zipfile.ZipFile(other, "w") as z:
+        z.writestr("AndroidManifest.xml", b"an app with no AppFunctions")
+    env = dict(os.environ, FAKE_ADB_APK=apk, FAKE_ADB_OTHER_APK=other,
+               FAKE_ADB_STATE=os.path.join(tmp, "guest-state.json"),
+               PATH=bin_dir + os.pathsep + os.environ.get("PATH", ""))
+    master, slave = pty.openpty()
+    proc = subprocess.Popen([binary, os.ttyname(slave)], env=env)
+    sock = os.path.join(tmp, "guest.sock")
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock)
+    srv.listen(4)
+
+    current = []  # the connection gen's side is on now
+
+    def from_bridge():
+        while True:
+            try:
+                data = os.read(master, 4096)
+            except OSError:
+                return
+            for conn in current[-1:]:
+                try:
+                    conn.sendall(data)
+                except OSError:
+                    pass
+
+    def serve():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            current.append(conn)
+            try:
+                while data := conn.recv(4096):
+                    os.write(master, data)
+            except OSError:
+                pass
+            conn.close()
+
+    threading.Thread(target=from_bridge, daemon=True).start()
+    threading.Thread(target=serve, daemon=True).start()
     return proc, sock
 
 
@@ -161,6 +247,16 @@ def main():
             calls(sock)
             if args.kernel:
                 kernel(gen, sock)
+        finally:
+            proc.terminate()
+
+        print("in-guest bridge")
+        binary = build_guest_bridge()
+        guest_bridge_metadata(gen, binary)
+        proc, sock = start_guest_bridge(tmp, apk, binary)
+        try:
+            provider_check(gen, sock)
+            calls(sock)
         finally:
             proc.terminate()
     print(f"run_tests: {len(FAILURES)} failed" if FAILURES else "run_tests: all pass")

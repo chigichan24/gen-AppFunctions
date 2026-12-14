@@ -1,0 +1,24 @@
+[package]
+name = "gen-android-bridge"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# gen's external provider inside an Android guest (stage 2 of gen's
+# docs/providers.md, milestone 4 of docs/hypervisor.md): answers
+# gen-provider/1 on the guest's virtio console (/dev/hvc0) with the
+# AppFunctions of the apps installed in the guest. Same behaviour as the
+# host bridge (bridge/), which reaches a device over adb instead.
+
+[dependencies]
+serde_json = "1"
+libc = "0.2"
+roxmltree = "0.20"
+miniz_oxide = "0.8"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

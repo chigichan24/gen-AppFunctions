@@ -18,6 +18,7 @@ in gen. This repository holds the Android side.
 | `bridge/metadata.py` | AppFunctions XML to the JSON form gen reads (the same conversion as gen's) |
 | `tests/` | Checks that need no device: a fake adb with one notes app, gen's own provider checker, and gen's kernel booting against the bridge |
 | `guest/` | The guest that runs under gen's own hypervisor (gen's `docs/hypervisor.md`): `build.sh` makes a guest bundle from a minimal Linux kernel (`linux/minimal.config`), a busybox initramfs (`initramfs/init`) and `provider/` (Rust), which answers `gen-provider/1` on the guest's virtio console; `bundle.py` packs it |
+| `guest/android/` | The Android (Cuttlefish) guest: `cf_bundle.py` and `cf_disk.py` make what gen boots; `bridge/` (Rust) is the bridge that runs inside Android and answers `gen-provider/1` on its virtio console with the AppFunctions of the apps installed there |
 | `tests/guest_boot.py` | Boots a guest bundle under gen (QEMU at EL2), checks the guest booted and its provider attached, then runs gen's `providers` suite with the guest as the provider |
 | `sample/notes/` | A small app with two AppFunctions (createNote, deleteNote), to check the bridge on a real device |
 
@@ -59,21 +60,33 @@ tests/guest_boot.py --gen ../gen --bundle guest/out/guest.bundle
 ci.android.com, unpacked) into what gen's hypervisor boots:
 
 ```sh
+(cd guest/android/bridge && cargo build --release)   # needs gcc-aarch64-linux-gnu
 guest/android/cf_bundle.py IMG_DIR cf.bundle   # kernel, ramdisks, bootconfig
-guest/android/cf_disk.py IMG_DIR cf.disk       # GPT disk: super, vbmeta, userdata, ...
+guest/android/cf_disk.py IMG_DIR cf.disk \
+    --bridge guest/android/bridge/target/aarch64-unknown-linux-gnu/release/gen-android-bridge
 # in gen
-tools/qemu.py --guest cf.bundle --guest-gib 2 --guest-disk cf.disk --gic 3 --seconds 1800
+tools/qemu.py --guest cf.bundle --guest-gib 2 --guest-disk cf.disk --gic 3 --seconds 3600
 ```
 
 The bundle does what Cuttlefish's bootloader does; the bootconfig points
-Android at gen's PCI host bridge for its disk and picks HALs that need no
-Cuttlefish host services. Android's init gets as far as starting zygote;
-see gen's docs/hypervisor.md (M4) for where it stands.
+Android at gen's PCI host bridge for its disk, picks HALs that need no
+Cuttlefish host services, and sets up graphics as Cuttlefish's
+`guest_swiftshader` mode does (gen gives the guest a 2D virtio GPU).
+`--bridge` puts the bridge on the disk (a `gen` partition, and an init
+script in a rebuilt `odm`; dm-verity is switched off, needs erofs-utils);
+Android's init starts it once the system has booted. See gen's
+docs/hypervisor.md (M4) for where it stands.
+
+The bridge in the guest behaves like the host one: it offers every
+installed app that ships an `app_functions_v2.xml` asset (or only those
+named with `--package`) and calls them with `cmd app_function
+execute-app-function`. `tests/run_tests.py` runs the same checks against
+both bridges.
 
 ## Checking it
 
 ```sh
-tests/run_tests.py --gen ../gen            # unit tests and gen's provider checker
+tests/run_tests.py --gen ../gen            # unit tests and gen's provider checker, both bridges
 tests/run_tests.py --gen ../gen --kernel   # also boot gen's kernel (Rust, QEMU)
 ```
 

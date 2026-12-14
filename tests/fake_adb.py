@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A stand-in for adb and one device with a notes app installed.
 
-It answers the few commands the bridge uses, with the output formats of
-`pm path` and of `cmd app_function execute-app-function` as a real device
+It answers the few commands the bridges use, with the output formats of
+`pm path`, `pm list packages -f` and of `cmd app_function execute-app-function` as a real device
 prints them (checked on an emulator, Android CANARY build ZP11.251121.011,
 against sample/notes): the result GenericDocument as JSON, every property
 an array; "{}" for nothing; on failure "Error executing app function:
@@ -91,6 +91,12 @@ def main():
     if args[:1] != ["shell"] or len(args) != 2:
         fail(f"fake adb: unsupported {args}")
     words = shlex.split(args[1])  # what the device's shell would see
+    if words[:4] == ["pm", "list", "packages", "-f"]:
+        # Paths on this machine: the in-guest bridge opens them itself.
+        # $FAKE_ADB_OTHER_APK is an app with no AppFunctions.
+        if os.environ.get("FAKE_ADB_OTHER_APK"):
+            print(f"package:{os.environ['FAKE_ADB_OTHER_APK']}=com.android.settings")
+        return print(f"package:{os.environ['FAKE_ADB_APK']}={PACKAGE}")
     if words[:2] == ["pm", "path"]:
         if words[2] == PACKAGE:
             return print(f"package:/data/app/~~x/{PACKAGE}-1/base.apk")

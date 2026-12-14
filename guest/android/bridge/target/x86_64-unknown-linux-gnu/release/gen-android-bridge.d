@@ -1,0 +1,1 @@
+/home/user/gen-appfunctions/guest/android/bridge/target/x86_64-unknown-linux-gnu/release/gen-android-bridge: /home/user/gen-appfunctions/guest/android/bridge/src/android.rs /home/user/gen-appfunctions/guest/android/bridge/src/apk.rs /home/user/gen-appfunctions/guest/android/bridge/src/main.rs /home/user/gen-appfunctions/guest/android/bridge/src/metadata.rs

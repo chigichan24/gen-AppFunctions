@@ -56,6 +56,18 @@ BOOTCONFIG = {
     "androidboot.vendor.apex.com.android.hardware.weaver": "none",
     "androidboot.vendor.apex.com.android.hardware.graphics.composer": "com.android.hardware.graphics.composer.ranchu",
     "androidboot.vendor.apex.com.google.emulated.camera.provider.hal": "com.google.emulated.camera.provider.hal",
+    # Graphics as Cuttlefish's --gpu_mode=guest_swiftshader sets it up: gen's
+    # virtio GPU is 2D only, so the guest renders on its CPU (SwiftShader
+    # behind ANGLE) and composes with the ranchu composer over DRM.
+    "androidboot.cpuvulkan.version": str((1 << 22) | (2 << 12)),  # Vulkan 1.2
+    "androidboot.hardware.gralloc": "minigbm",
+    "androidboot.hardware.hwcomposer": "ranchu",
+    "androidboot.hardware.hwcomposer.display_finder_mode": "drm",
+    "androidboot.hardware.hwcomposer.display_framebuffer_format": "rgba",
+    "androidboot.hardware.egl": "angle",
+    "androidboot.hardware.vulkan": "pastel",
+    "androidboot.opengles.version": "196609",  # OpenGL ES 3.1
+    "androidboot.vendor.apex.com.google.cf.vulkan": "com.google.cf.vulkan.pastel",
 }
 CMDLINE = "console=ttyAMA0 earlycon=pl011,0x9000000"
 

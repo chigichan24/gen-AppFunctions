@@ -12,7 +12,15 @@ gen hands this disk to the guest as a virtio-blk device on its PCI bus
 (`tools/qemu.py --guest-disk`); the guest's bootconfig names that bus as
 its boot device (`cf_bundle.py`).
 
-Usage: guest/android/cf_disk.py IMG_DIR OUT
+With --bridge, the disk also starts gen's AppFunctions bridge once Android
+has booted: a `gen` partition (ext4) holds the bridge binary, the `odm`
+dynamic partition is rebuilt with an init script that mounts it and runs
+the bridge on /dev/hvc0 (gen's provider link), and verified boot's
+dm-verity is switched off in `vbmeta` (as `adb disable-verity` does; the
+guest's bootconfig says the device is unlocked) so the changed `odm` is
+accepted. Needs erofs-utils.
+
+Usage: guest/android/cf_disk.py IMG_DIR OUT [--bridge gen-android-bridge]
 IMG_DIR is the build's aosp_cf_arm64_only_phone-img-*.zip, unpacked.
 """
 
@@ -48,6 +56,37 @@ PARTITIONS = [
     ("userdata", None, 8 << 30),
     ("metadata", "metadata", 16 << 20),  # an empty ext4, made below
 ]
+# With --bridge: an ext4 holding the bridge, made below.
+GEN_PARTITION = ("gen", "gen", 16 << 20)
+
+# Run by init from /odm/etc/init. SELinux is permissive in this guest
+# (cf_bundle.py); the bridge runs as root in the su domain, which
+# userdebug builds have, so `cmd app_function` may run any app's function.
+GEN_RC = """\
+# gen's AppFunctions bridge (github.com/chigichan24/gen-appfunctions,
+# guest/android/bridge): gen-provider/1 on gen's provider link.
+on post-fs
+    mkdir /mnt/gen 0755 root root
+    mount ext4 /dev/block/by-name/gen /mnt/gen ro
+
+service gen_bridge /mnt/gen/gen-android-bridge /dev/hvc0
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled
+
+on property:sys.boot_completed=1
+    start gen_bridge
+"""
+# Labels for the rebuilt odm, as the platform's file_contexts gives them.
+ODM_FILE_CONTEXTS = """\
+/odm(/.*)?          u:object_r:vendor_file:s0
+/odm/etc(/.*)?      u:object_r:vendor_configs_file:s0
+"""
+# AvbVBMetaImageHeader.flags (big-endian), and its two bits that turn off
+# dm-verity and the verification of what vbmeta describes.
+VBMETA_FLAGS = 120
+VBMETA_DISABLE = 0x1 | 0x2
 
 SPARSE_MAGIC = 0xED26FF3A
 
@@ -123,16 +162,94 @@ def gpt(parts, disk_sectors, disk_guid):
     return bytes(mbr) + primary, backup
 
 
-def make(img_dir, out_path):
+def lp_partitions(f, base):
+    """The dynamic partitions in the `super` partition at byte `base`:
+    name -> [(sectors, first physical sector)] (Android's liblp format,
+    primary metadata slot 0)."""
+    f.seek(base + 4096)
+    geometry = f.read(4096)
+    if struct.unpack_from("<I", geometry)[0] != 0x616C4467:
+        raise ValueError("super has no LP geometry")
+    f.seek(base + 3 * 4096)
+    header = f.read(4096)
+    magic, _, _, header_size = struct.unpack_from("<IHHI", header)
+    if magic != 0x414C5030:
+        raise ValueError("super has no LP metadata")
+    tables_size = struct.unpack_from("<I", header, 44)[0]
+    p_off, p_n, p_size, e_off, e_n, e_size = struct.unpack_from("<IIIIII", header, 80)
+    f.seek(base + 3 * 4096 + header_size)
+    tables = f.read(tables_size)
+    extents = [struct.unpack_from("<QIQI", tables, e_off + i * e_size) for i in range(e_n)]
+    out = {}
+    for i in range(p_n):
+        entry = tables[p_off + i * p_size:p_off + (i + 1) * p_size]
+        name = entry[:36].split(b"\0")[0].decode()
+        first, count = struct.unpack_from("<II", entry, 40)
+        out[name] = [(e[0], e[2]) for e in extents[first:first + count]]
+    return out
+
+
+def add_gen_rc(out, super_at, tmp):
+    """Rebuild the odm_a dynamic partition with GEN_RC in etc/init."""
+    extents = lp_partitions(out, super_at).get("odm_a")
+    if not extents or len(extents) != 1:
+        raise ValueError(f"odm_a is not one extent: {extents}")
+    sectors, first = extents[0]
+    at, size = super_at + first * SECTOR, sectors * SECTOR
+    out.seek(at)
+    old, new, root = (os.path.join(tmp, n) for n in ("odm.img", "odm-gen.img", "odm"))
+    with open(old, "wb") as f:
+        f.write(out.read(size))
+    subprocess.run(["fsck.erofs", f"--extract={root}", old], check=True, capture_output=True)
+    os.makedirs(os.path.join(root, "etc", "init"), exist_ok=True)
+    with open(os.path.join(root, "etc", "init", "gen.rc"), "w") as f:
+        f.write(GEN_RC)
+    contexts = os.path.join(tmp, "odm_file_contexts")
+    with open(contexts, "w") as f:
+        f.write(ODM_FILE_CONTEXTS)
+    subprocess.run(["mkfs.erofs", "-zlz4hc,12", "-T0", f"--file-contexts={contexts}", "--mount-point=/odm",
+                    new, root], check=True, capture_output=True)
+    if os.path.getsize(new) > size:
+        raise ValueError(f"the rebuilt odm ({os.path.getsize(new)} bytes) does not fit odm_a ({size})")
+    with open(new, "rb") as f:
+        data = f.read()
+    out.seek(at)
+    out.write(data + b"\0" * (size - len(data)))
+
+
+def disable_verity(out, vbmeta_at):
+    out.seek(vbmeta_at)
+    if out.read(4) != b"AVB0":
+        raise ValueError("vbmeta_a is not a vbmeta image")
+    out.seek(vbmeta_at + VBMETA_FLAGS)
+    flags = struct.unpack(">I", out.read(4))[0]
+    out.seek(vbmeta_at + VBMETA_FLAGS)
+    out.write(struct.pack(">I", flags | VBMETA_DISABLE))
+
+
+def make(img_dir, out_path, bridge=None):
     with tempfile.TemporaryDirectory() as tmp:
         metadata = os.path.join(tmp, "metadata")
         with open(metadata, "wb") as f:
             f.truncate(16 << 20)
         subprocess.run(["mkfs.ext4", "-q", "-F", "-b", "4096", "-L", "metadata", metadata], check=True)
+        partitions = list(PARTITIONS)
+        gen = None
+        if bridge:
+            gen_root = os.path.join(tmp, "gen-root")
+            os.mkdir(gen_root)
+            shutil.copy(bridge, os.path.join(gen_root, "gen-android-bridge"))
+            os.chmod(os.path.join(gen_root, "gen-android-bridge"), 0o755)
+            gen = os.path.join(tmp, "gen")
+            with open(gen, "wb") as f:
+                f.truncate(GEN_PARTITION[2])
+            subprocess.run(["mkfs.ext4", "-q", "-F", "-b", "4096", "-L", "gen", "-d", gen_root, gen], check=True)
+            partitions.append(GEN_PARTITION)
         layout = []
         at = ALIGN
-        for name, image, size in PARTITIONS:
-            path = metadata if image == "metadata" else os.path.join(img_dir, image) if image else None
+        for name, image, size in partitions:
+            made = {"metadata": metadata, "gen": gen}
+            path = made[image] if image in made else os.path.join(img_dir, image) if image else None
             length = image_size(path) if path else size
             length = (length + ALIGN - 1) // ALIGN * ALIGN
             layout.append((name, path, at, length))
@@ -141,12 +258,16 @@ def make(img_dir, out_path):
         disk_guid = uuid.uuid5(uuid.NAMESPACE_URL, "gen-cuttlefish-disk")
         head, (backup_entries, backup_header) = gpt(
             [(n, a // SECTOR, (a + l) // SECTOR - 1) for n, _, a, l in layout], disk // SECTOR, disk_guid)
-        with open(out_path, "wb") as out:
+        with open(out_path, "wb+") as out:
             out.truncate(disk)
             out.write(head)
             for name, path, at, length in layout:
                 if path:
                     write_image(path, out, at)
+            if bridge:
+                where = {name: at for name, _, at, _ in layout}
+                add_gen_rc(out, where["super"], tmp)
+                disable_verity(out, where["vbmeta_a"])
             out.seek(disk - SECTOR - len(backup_entries))
             out.write(backup_entries + backup_header)
     return layout, disk
@@ -156,8 +277,9 @@ def main(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("img_dir")
     p.add_argument("out")
+    p.add_argument("--bridge", help="gen-android-bridge, built for aarch64 (guest/android/bridge)")
     a = p.parse_args(argv)
-    layout, disk = make(a.img_dir, a.out)
+    layout, disk = make(a.img_dir, a.out, a.bridge)
     for name, _, at, length in layout:
         print(f"  {name:22} {at >> 20:6} MiB  {length >> 20:6} MiB")
     print(f"{a.out}: {disk >> 20} MiB")
